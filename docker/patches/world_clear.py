@@ -20,13 +20,13 @@ only ever survived through bug 3; so it is re-added explicitly when enabled.
 Idempotent, and an anchor that no longer matches exactly once fails the build.
 """
 
-import pathlib
 import sys
 
-SITE = pathlib.Path('/opt/ros/humble/lib/python3.10/site-packages')
-NODE = SITE / 'isaac_ros_cumotion/cumotion_planner.py'
-MESH = SITE / 'curobo/geom/sdf/world_mesh.py'
-PRIMITIVE = SITE / 'curobo/geom/sdf/world.py'
+from ros_site import package_dir
+
+NODE = package_dir('isaac_ros_cumotion') / 'cumotion_planner.py'
+MESH = package_dir('curobo') / 'geom/sdf/world_mesh.py'
+PRIMITIVE = package_dir('curobo') / 'geom/sdf/world.py'
 
 EDITS = (
     # 1. Update the world even when the scene became empty.

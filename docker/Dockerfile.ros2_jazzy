@@ -1,0 +1,4 @@
+# Pass-through: ROS 2 Jazzy is already in the NGC image Dockerfile.noble pulls. Shadows the
+# CLI's Dockerfile.ros2_jazzy so the CLI does not install Jazzy a second time.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}

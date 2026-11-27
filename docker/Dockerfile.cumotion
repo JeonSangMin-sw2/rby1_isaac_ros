@@ -1,9 +1,12 @@
 # cuMotion layer for the Isaac ROS development image.
 #
 # This is an isaac_ros_common layer, not a standalone image: chaining it keeps
-# one image and one container instead of a second 36 GB copy. Enable it with
-#   cp docker/isaac_ros_common-config ~/.isaac_ros_common-config
-# and build the usual way with isaac_ros_common/scripts/run_dev.sh.
+# one image and one container instead of a second 36 GB copy. The same file builds
+# on either base, following the ROS_DISTRO the base image sets:
+#   Humble (Isaac ROS 3.x): cp docker/isaac_ros_common-config ~/.isaac_ros_common-config
+#                           and build with isaac_ros_common/scripts/run_dev.sh.
+#   Jazzy (Isaac ROS 4.x):  added as an image key of the Isaac ROS CLI, built with
+#                           isaac-ros activate --build-local.
 ARG BASE_IMAGE
 # amd64 or arm64: isaac_ros_common's build_image_layers.sh passes it to every layer.
 ARG PLATFORM=amd64
@@ -23,6 +26,17 @@ FROM cuda_${PLATFORM}
 
 USER root
 
+# Every path and package name below follows the base image's distro. A base that
+# does not set it would otherwise fail later with a far less obvious error.
+RUN if [ -z "${ROS_DISTRO}" ] || [ ! -f "/opt/ros/${ROS_DISTRO}/setup.sh" ]; then \
+        echo "Base image has no usable ROS_DISTRO ('${ROS_DISTRO}'): chain this layer after a ROS layer" >&2; exit 1; \
+    fi
+
+# The NGC Jazzy base ships the Yarn apt repository without its signing key
+# (NO_PUBKEY 62D54FD4003F6525). apt-get update only warns while the base's old lists
+# remain, then fails once the first install below has cleared them. Nothing here uses Yarn.
+RUN grep -rl 'dl.yarnpkg.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null \
+        | xargs -r rm -f
 # cuRobo JIT-compiles its CUDA kernels and Triton caches beside $HOME, neither of
 # which an arbitrary host UID can write. Give both a known, writable home.
 ENV CUDA_HOME=/usr/local/cuda \
@@ -32,14 +46,16 @@ ENV CUDA_HOME=/usr/local/cuda \
     RBY1_BUNDLES=/opt/rby1/bundles
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ros-humble-isaac-ros-cumotion \
-        ros-humble-isaac-ros-cumotion-moveit \
-        ros-humble-moveit \
-        ros-humble-ros2-control \
-        ros-humble-ros2-controllers \
+        ros-${ROS_DISTRO}-isaac-ros-cumotion \
+        ros-${ROS_DISTRO}-isaac-ros-cumotion-moveit \
+        ros-${ROS_DISTRO}-moveit \
+        ros-${ROS_DISTRO}-ros2-control \
+        ros-${ROS_DISTRO}-ros2-controllers \
         python3-numpy python3-yaml python3-pytest \
     && rm -rf /var/lib/apt/lists/*
 
+# Finds the distro's site-packages for the patches (python3.10 on Humble, 3.12 on Jazzy).
+COPY patches/ros_site.py /opt/rby1/patches/ros_site.py
 COPY patches/curobo_compat.py /opt/rby1/patches/curobo_compat.py
 RUN python3 /opt/rby1/patches/curobo_compat.py
 
@@ -47,7 +63,7 @@ RUN python3 /opt/rby1/patches/curobo_compat.py
 # run it costs about three minutes inside every fresh container, and the cache
 # would be lost again the moment that container is replaced.
 RUN mkdir -p ${TORCH_EXTENSIONS_DIR} ${TRITON_CACHE_DIR} ${XDG_CACHE_HOME} \
-    && . /opt/ros/humble/setup.sh \
+    && . /opt/ros/${ROS_DISTRO}/setup.sh \
     && python3 -c "import curobo.curobolib.kinematics, curobo.curobolib.geom, \
 curobo.curobolib.tensor_step, curobo.curobolib.opt, curobo.curobolib.ls" \
     && chmod -R a+rwX /opt/rby1
@@ -57,8 +73,8 @@ curobo.curobolib.tensor_step, curobo.curobolib.opt, curobo.curobolib.ls" \
 # isaac_ros_apriltag or isaac_ros_image_pipeline. Cameras stay on the host: images
 # arrive as ROS topics (rby1_additional_tools in the driver workspace).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ros-humble-isaac-ros-apriltag \
-        ros-humble-isaac-ros-image-proc \
+        ros-${ROS_DISTRO}-isaac-ros-apriltag \
+        ros-${ROS_DISTRO}-isaac-ros-image-proc \
     && rm -rf /var/lib/apt/lists/*
 
 # Everything below changes more often than the kernels above, so it sits after
@@ -77,10 +93,10 @@ COPY patches/world_clear.py /opt/rby1/patches/world_clear.py
 RUN python3 /opt/rby1/patches/world_clear.py
 
 # Driver interface definitions staged by docker/make_bundles.sh -- types only;
-# the driver and the SDK stay on the host. Installed into /opt/ros/humble the
+# the driver and the SDK stay on the host. Installed into /opt/ros/${ROS_DISTRO} the
 # way an apt package would be, so nodes see rby1_msgs after sourcing ROS alone.
 #
-# Never colcon-build with --install-base /opt/ros/humble: colcon then rewrites
+# Never colcon-build with --install-base /opt/ros/<distro>: colcon then rewrites
 # the distro's setup.sh/local_setup.* with its own, which knows only the package
 # it just built. The distro's environment hooks stop running, liburdfdom drops
 # off LD_LIBRARY_PATH, and every node that parses a URDF (robot_state_publisher,
@@ -90,22 +106,22 @@ COPY driver_msgs /opt/rby1/driver_msgs/src
 RUN if [ ! -f /opt/rby1/driver_msgs/src/rby1_msgs/package.xml ]; then \
         echo "driver_msgs is empty: run docker/make_bundles.sh on the host first" >&2; exit 1; \
     fi \
-    && . /opt/ros/humble/setup.sh \
+    && . /opt/ros/${ROS_DISTRO}/setup.sh \
     && cd /opt/rby1/driver_msgs \
     && colcon build --merge-install --install-base /tmp/rby1_msgs_install \
         --cmake-args -DBUILD_TESTING=OFF \
     && for part in include lib local share; do \
            if [ -d /tmp/rby1_msgs_install/$part ]; then \
-               cp -a /tmp/rby1_msgs_install/$part/. /opt/ros/humble/$part/; \
+               cp -a /tmp/rby1_msgs_install/$part/. /opt/ros/${ROS_DISTRO}/$part/; \
            fi; \
        done \
-    && rm -rf /opt/ros/humble/share/colcon-core /tmp/rby1_msgs_install build log \
-    && if grep -q "colcon_core" /opt/ros/humble/setup.sh; then \
-           echo "/opt/ros/humble/setup.sh was overwritten by colcon" >&2; exit 1; \
+    && rm -rf /opt/ros/${ROS_DISTRO}/share/colcon-core /tmp/rby1_msgs_install build log \
+    && if grep -q "colcon_core" /opt/ros/${ROS_DISTRO}/setup.sh; then \
+           echo "/opt/ros/${ROS_DISTRO}/setup.sh was overwritten by colcon" >&2; exit 1; \
        fi \
-    && bash -c '. /opt/ros/humble/setup.bash \
+    && bash -c '. /opt/ros/${ROS_DISTRO}/setup.bash \
         && python3 -c "import rby1_msgs.srv, rby1_msgs.action" \
-        && ! ldd /opt/ros/humble/lib/liburdf_xml_parser.so | grep -q "not found"'
+        && ! ldd /opt/ros/${ROS_DISTRO}/lib/liburdf_xml_parser.so | grep -q "not found"'
 
 # Bundles built on the host by docker/make_bundles.sh. Baking them is what frees
 # the image from needing rby1_description or rby1_moveit_* at all.
@@ -121,7 +137,7 @@ RUN if [ -z "$(find ${RBY1_BUNDLES} -mindepth 2 -maxdepth 2 -name model.json)" ]
 
 # Interactive shells see the workspace build too, so `ros2 run rby1_cumotion ...`
 # works right after entering the container. The base image's bash.bashrc
-# already sources /opt/ros/humble; this adds the overlay when it has been built.
+# already sources /opt/ros/${ROS_DISTRO}; this adds the overlay when it has been built.
 RUN printf '%s\n' '' '# rby1_cumotion: source the workspace build when there is one' \
         'if [ -f "${ISAAC_ROS_WS:-/workspaces/isaac_ros-dev}/install/setup.bash" ]; then' \
         '    source "${ISAAC_ROS_WS:-/workspaces/isaac_ros-dev}/install/setup.bash"' \

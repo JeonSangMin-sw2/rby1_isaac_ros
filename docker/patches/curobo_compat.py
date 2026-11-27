@@ -5,10 +5,11 @@ and both are idempotent so rebuilding the layer is safe. An edit that no longer
 matches exactly once fails the build instead of silently doing nothing.
 """
 
-import pathlib
 import sys
 
-CUROBO = pathlib.Path('/opt/ros/humble/lib/python3.10/site-packages/curobo')
+from ros_site import package_dir
+
+CUROBO = package_dir('curobo')
 
 LERP = """inline __device__ __host__ float lerp(float a, float b, float t)
 {

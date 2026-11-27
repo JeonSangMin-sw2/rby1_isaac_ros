@@ -1,0 +1,13 @@
+# Isaac ROS CLI (4.x, Jazzy): where the CLI looks for Dockerfile.<image key>.
+# Replaces the CLI's own copy (which holds only `docker`), keeping a backup:
+#
+#   sudo cp /etc/isaac-ros-cli/.isaac_ros_common-config /etc/isaac-ros-cli/.isaac_ros_common-config.orig
+#   sudo cp docker/isaac-ros-cli/isaac_ros_common-config /etc/isaac-ros-cli/.isaac_ros_common-config
+#
+# It is a conffile of the isaac-ros-cli package: when an upgrade asks, keep the
+# installed version. isaac-ros-cli 1.0.2 reads the first of
+# $ISAAC_ROS_WS/../scripts/.isaac_ros_common-config and this file, so a copy left in
+# ../scripts would win. Keep /etc/isaac-ros-cli/docker in the list, or
+# Dockerfile.noble and .ros2_jazzy go missing. ISAAC_ROS_WS comes from the shell.
+# Humble with run_dev.sh uses docker/isaac_ros_common-config instead.
+CONFIG_DOCKER_SEARCH_DIRS=("${ISAAC_ROS_WS}/src/rby1_isaac_ros/docker" /etc/isaac-ros-cli/docker)

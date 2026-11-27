@@ -15,8 +15,18 @@ MODELS=("$@")
 [[ ${#MODELS[@]} -eq 0 ]] && MODELS=(m_1_0 m_1_1 m_1_2 m_1_3 a_1_0 a_1_1 a_1_2)
 TOLERANCE="${TOLERANCE:-0.02}"
 
+# The host's ROS: ROS_DISTRO, else the only one under /opt/ros (Humble on 22.04,
+# Jazzy on 24.04). Several there is an error, not a guess.
+if [[ -z "${ROS_DISTRO:-}" ]]; then
+    mapfile -t distros < <(find /opt/ros -mindepth 2 -maxdepth 2 -name setup.bash -printf '%h\n' 2>/dev/null)
+    if [[ ${#distros[@]} -ne 1 ]]; then
+        echo "ROS distro: ${#distros[@]} found under /opt/ros; set ROS_DISTRO to the one to use" >&2
+        exit 1
+    fi
+    ROS_DISTRO="$(basename "${distros[0]}")"
+fi
 # ROS setup scripts read unset variables, so keep nounset off while sourcing.
-source /opt/ros/humble/setup.bash
+source "/opt/ros/${ROS_DISTRO}/setup.bash"
 
 # The driver workspace: DRIVER_WS, else the one this shell has sourced, else the
 # only one under $HOME. Several there is an error, not a guess.

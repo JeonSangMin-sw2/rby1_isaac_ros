@@ -1,0 +1,16 @@
+# Jazzy base for the Isaac ROS CLI: NVIDIA's prebuilt noble + ros2_jazzy image from NGC.
+# Shadows the CLI's own Dockerfile.noble (this folder is searched first); Dockerfile.ros2_jazzy
+# beside it passes this image through, so the chain is noble (NGC) -> ros2_jazzy -> cumotion.
+#
+# The CLI checks NGC tag by tag. NGC holds only the combined noble-ros2_jazzy tag, so
+# with an extra image key (cumotion) the CLI rebuilt its Dockerfile.noble locally, and that
+# no longer builds: its unpinned `pip install -U` now needs a newer `packaging` than the
+# Debian one pip cannot uninstall (2026-11-23). One file for both keys
+# (Dockerfile.noble.ros2_jazzy) is not an option: buildx bake rejects the '.' it puts in
+# the target name.
+#
+# The hash is the CLI's own tag for /etc/isaac-ros-cli/docker/Dockerfile.noble and
+# .ros2_jazzy of isaac-ros-cli 1.0.2. After a CLI upgrade, test_image.py fails until it
+# is updated to the new tag (which must then exist on nvcr.io/nvidia/isaac/ros).
+ARG PLATFORM=amd64
+FROM nvcr.io/nvidia/isaac/ros:noble-ros2_jazzy_d3e84470d576702a380478a513fb3fc6-${PLATFORM}

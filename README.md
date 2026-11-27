@@ -15,45 +15,30 @@ Rainbow Robotics의 로봇 플랫폼(RBY1 등)에서 NVIDIA Isaac ROS의 하드�
   👉 **[docs/env_setup_ubuntu_22_04.md](docs/env_setup_ubuntu_22_04.md)**
 * 📌 **Jetson Orin (JetPack 6.1·6.2, ROS 2 Humble / release-3.2)**:  
   👉 **[docs/env_setup_jetson.md](docs/env_setup_jetson.md)**
-* 📌 **Ubuntu 24.04 LTS (ROS 2 Jazzy / release-4.0+ 권장)**:  
+* 📌 **Ubuntu 24.04 LTS PC (ROS 2 Jazzy / Isaac ROS 4.0, Isaac ROS CLI)**:  
   👉 **[docs/env_setup_ubuntu_24_04.md](docs/env_setup_ubuntu_24_04.md)**
 
 > [!IMPORTANT]
-> 드라이버 워크스페이스(`~/ros2_driver_ws`)를 먼저 빌드해 둡니다(드라이버 저장소 README). 이미지에 넣을 로봇 모델을 거기서 가져옵니다.
+> 드라이버 워크스페이스(예: `~/ros2_driver_ws`)를 먼저 빌드해 둡니다(드라이버 저장소 README). 이미지에 넣을 로봇 모델을 거기서 가져옵니다.
 
-소스로 받는 NVIDIA 저장소는 **`isaac_ros_common` 하나**입니다. cuMotion, AprilTag(`isaac_ros_apriltag`), 영상 보정
-(`isaac_ros_image_proc`)은 NVIDIA apt 패키지로 이 저장소의 이미지 레이어(`docker/Dockerfile.cumotion`)에 들어갑니다.
+소스로 받는 NVIDIA 저장소는 22.04·Jetson(Humble)에서 **`isaac_ros_common` 하나**(`run_dev.sh`용)이고, 24.04(Jazzy)에서는 없습니다(Isaac ROS CLI가
+컨테이너를 만듦). cuMotion, AprilTag(`isaac_ros_apriltag`), 영상 보정(`isaac_ros_image_proc`)은 NVIDIA apt 패키지로 이 저장소의
+이미지 레이어(`docker/Dockerfile.cumotion`)에 들어갑니다.
 
 > [!NOTE]
 > 예전 방식대로 `isaac_ros_apriltag`, `isaac_ros_image_pipeline`을 `src/`에 클론해 빌드했다면, 그 빌드 결과(`install/`)가
 > apt 설치본보다 우선합니다. 지우거나 `install/`에서 빼 두십시오(소스 폴더는 남아 있어도 `rby1_isaac_ros`만 빌드하면 상관없음).
 
-<details>
-<summary>Ubuntu 24.04 호스트에서 추가로 클론하는 것 (확인하지 않은 절차)</summary>
-
-> [!WARNING]
-> 이 저장소의 이미지 레이어는 Humble(release-3.2) 기준입니다. 아래 Jazzy 절차는 확인하지 않았습니다.
-```bash
-cd ~/isaac_ros_ws/src
-
-# 1. 도커 개발 래퍼 (환경 구성 단계에서 클론하지 않은 경우)
-git clone -b release-4.0 https://github.com/NVIDIA-ISAAC-ROS/isaac_ros_common.git
-
-# 2. 비전 및 AprilTag 패키지
-git clone -b release-4.0 https://github.com/NVIDIA-ISAAC-ROS/isaac_ros_apriltag.git
-git clone -b release-4.0 https://github.com/NVIDIA-ISAAC-ROS/isaac_ros_image_pipeline.git
-
-# [Visual SLAM 필요 시]
-# git clone -b release-4.0 https://github.com/NVIDIA-ISAAC-ROS/isaac_ros_visual_slam.git
-```
-</details>
+> [!NOTE]
+> 이미지 레이어 `docker/Dockerfile.cumotion`은 Humble(Isaac ROS 3.2, `run_dev.sh`)과 Jazzy(Isaac ROS 4.0, Isaac ROS CLI)에서 같은 파일로
+> 빌드됩니다. Jazzy에서도 cuMotion·AprilTag·영상 보정은 apt 패키지로 이미지에 들어가므로 따로 클론하지 않습니다(2026-11-23 확인).
 
 ---
 
 ## 2. 🧩 컨테이너에서 패키지 빌드
 
 환경 구성을 끝냈으면 컨테이너에 들어가 이 저장소의 패키지를 빌드합니다. 컨테이너를 끄거나 터미널을 더 여는 방법은
-[환경 구성 7.3](docs/env_setup_ubuntu_22_04.md#73-컨테이너-쓰기)에 있습니다.
+[22.04 환경 구성 7.3](docs/env_setup_ubuntu_22_04.md#73-컨테이너-쓰기), [24.04 환경 구성 10.1](docs/env_setup_ubuntu_24_04.md#101-컨테이너-쓰기)에 있습니다.
 
 ```bash
 isaac-ros                                         # 호스트: 컨테이너에 들어갑니다 (꺼져 있으면 켭니다)

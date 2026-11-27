@@ -10,11 +10,11 @@ Idempotent, and an anchor that no longer matches exactly once fails the build
 rather than silently leaving the node unpatched.
 """
 
-import pathlib
 import sys
 
-NODE = pathlib.Path('/opt/ros/humble/lib/python3.10/site-packages/'
-                    'isaac_ros_cumotion/cumotion_planner.py')
+from ros_site import package_dir
+
+NODE = package_dir('isaac_ros_cumotion') / 'cumotion_planner.py'
 
 HELPER = '''def _rby1_ik_options(node):
     """IK arguments for MotionGenConfig, from this node's ik_* parameters."""

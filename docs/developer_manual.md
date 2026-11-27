@@ -143,8 +143,8 @@ bundles/m_1_2/                    31 MB
 ### 3. 이미지
 
 - NVIDIA 패키지는 **apt로** 이미지에 들어갑니다(`Dockerfile.cumotion`): cuMotion(`isaac-ros-cumotion`, `-cumotion-moveit`),
-  AprilTag(`isaac-ros-apriltag`), 영상 보정(`isaac-ros-image-proc`). 워크스페이스에 소스로 두는 것은 `isaac_ros_common`
-  (컨테이너 실행 스크립트)뿐입니다. apt 레이어는 cuRobo 커널 컴파일 뒤에 두어, 추가해도 커널을 다시 컴파일하지 않습니다(재빌드 약 1분)
+  AprilTag(`isaac-ros-apriltag`), 영상 보정(`isaac-ros-image-proc`). 워크스페이스에 소스로 두는 것은 Humble에서 `isaac_ros_common`
+  (컨테이너 실행 스크립트)뿐이고, Jazzy(Isaac ROS CLI)에서는 없습니다. apt 레이어는 cuRobo 커널 컴파일 뒤에 두어, 추가해도 커널을 다시 컴파일하지 않습니다(재빌드 약 1분)
 - 예전에 소스로 빌드한 NVIDIA 패키지는 워크스페이스 `install/`에 있으면 apt 설치본보다 우선하므로 치워야 합니다
   (이 PC에서는 `nvidia_build_backup/`로 옮겨 두었다가 10/13에 `src/isaac_ros_apriltag` 소스 클론, 옛 번들 `cumotion_models/`와 함께 지움)
 - 카메라는 컨테이너에 없습니다: 호스트 `rby1_additional_tools`가 `/camera/image_raw`·`/camera/camera_info`로 넘기고, 컨테이너
@@ -152,8 +152,28 @@ bundles/m_1_2/                    31 MB
   기대 0.320 m → 0.3216 m, 15 Hz 입력 그대로 15 Hz. **Isaac ROS 노드는 reliable로 구독**하므로 best-effort 발행자의 영상은
   받지 못함(처음 그렇게 만들었다가 QoS 불일치)
 
-`docker/Dockerfile.cumotion`은 isaac_ros_common 레이어 체인(`x86_64 → ros2_humble → cumotion`)의
-마지막 레이어입니다. `docker/isaac_ros_common-config`가 체인을 설정합니다. 10/15에 `realsense` 레이어를 뺐습니다: 카메라는
+`docker/Dockerfile.cumotion`은 isaac_ros_common 레이어 체인의 마지막 레이어입니다. 같은 파일이 두 체인에서 빌드됩니다(11/23):
+베이스 이미지의 `ROS_DISTRO`를 따라 apt 이름·`/opt/ros/<distro>`·패치 대상 경로(`patches/ros_site.py`가 `python3*/site-packages`에서
+찾음)가 정해지고, `ROS_DISTRO`가 없는 베이스면 첫 단계에서 빌드가 멈춥니다.
+
+| | Humble (Isaac ROS 3.x, 22.04·Jetson) | Jazzy (Isaac ROS 4.x, 24.04) |
+|---|---|---|
+| 체인 | `x86_64 → ros2_humble → cumotion` | `noble`(NGC 이미지) `→ ros2_jazzy`(통과) `→ cumotion`, 앞 둘은 이 저장소 `docker/`의 같은 이름 파일 |
+| 설정 | `docker/isaac_ros_common-config` → `~/.isaac_ros_common-config` | `docker/isaac-ros-cli/config.yaml` → `$ISAAC_ROS_WS/.isaac-ros-cli/`, `docker/isaac-ros-cli/isaac_ros_common-config` → `/etc/isaac-ros-cli/.isaac_ros_common-config`(sudo, CLI 원본은 `.orig`) |
+| 빌드·진입 | `isaac_ros_common/scripts/run_dev.sh` | `isaac-ros activate --build-local`, 이후 `isaac-ros activate` |
+
+Jazzy 쪽은 isaac-ros-cli 1.0.2 코드에서 확인한 동작입니다: 레이어마다 `PLATFORM`·`BASE_IMAGE`를 넘기고, Dockerfile 검색 폴더 설정은
+`$ISAAC_ROS_WS/../scripts/`와 `/etc/isaac-ros-cli/` 중 먼저 찾은 파일 하나만 읽으므로 `/etc/isaac-ros-cli/docker`도 목록에 둡니다.
+CLI 자기 폴더에 두기로 했습니다(11/23 사용자 결정: 홈에 숨김 파일만 든 `scripts` 폴더가 생기지 않게).
+NGC에는 베이스가 `noble-ros2_jazzy_<해시>` 합친 태그로만 있고 `noble` 단독 태그가 없어서, CLI가 이미지 키를 덧붙이면
+`noble`을 로컬에서 처음부터 빌드하려 합니다. 그 `Dockerfile.noble`은 지금 빌드되지 않습니다(11/23): 버전 고정 없는
+`pip install -U`가 새 `packaging`을 요구하는데 Debian이 설치한 `packaging 24.0`을 pip가 지우지 못함. 그래서
+이 저장소의 `docker/Dockerfile.noble`이 CLI의 같은 이름 파일 대신 쓰여 NGC의 미리 빌드된 `noble-ros2_jazzy_d3e84470…`을
+`FROM`으로 받기만 하고, `docker/Dockerfile.ros2_jazzy`는 그 이미지를 그대로 넘깁니다(Jazzy가 이미 들어 있음). 두 키를 한 파일
+(`Dockerfile.noble.ros2_jazzy`)로 묶으면 CLI가 bake 대상 이름에 `.`을 넣어 buildx가 거부합니다(11/23 확인).
+이 두 파일은 이 저장소가 든 워크스페이스에서 CLI 기본 이미지도 대신하므로, 같은 워크스페이스에서 cumotion 없이 쓸 때도 NGC 베이스가 됩니다. 해시는 isaac-ros-cli 1.0.2의 베이스 Dockerfile 두 개로 CLI가 만드는 값이고,
+`test_image.py`가 설치된 CLI와 대조합니다 — CLI를 올려 베이스가 바뀌면 그 테스트가 실패하니 태그를 새 값으로 바꿉니다.
+**Jazzy 이미지는 아직 빌드해 보지 않았습니다**(11/23): 패치 3개가 cuMotion 4.0 코드에 맞는지는 첫 빌드에서 확인됩니다. 10/15에 `realsense` 레이어를 뺐습니다: 카메라는
 호스트에서 켜고 토픽만 넘어오므로 컨테이너 안의 librealsense(소스 빌드, x86에서 1.5 GB)는 쓰이지 않았습니다. 같은 날 모델 파일
 층이 두 번 저장되던 것(권한을 바꾸는 `chmod -R`이 파일 전체를 다시 저장, 293 MB)도 읽을 수 없는 파일만 고치게 바꿨습니다.
 
@@ -175,14 +195,14 @@ cuRobo 커널을 컴파일할 GPU 세대(`TORCH_CUDA_ARCH_LIST`)는 플랫폼별
 | 커널 사전 컴파일 | nvcc만 필요(GPU 불필요). 컨테이너마다 3분 → 1.7초. `TORCH_CUDA_ARCH_LIST=9.0+PTX` (툴킷 12.8+ 되면 제거) |
 | `cumotion_ik.py` | cuRobo IK 설정 5개를 노드 파라미터로 |
 | `world_clear.py` | 지운 장애물이 남는 업스트림 결함 3곳 (§6) |
-| `rby1_msgs` | 스테이징 prefix에 빌드 후 파일만 `/opt/ros/humble`로 복사 |
+| `rby1_msgs` | 스테이징 prefix에 빌드 후 파일만 `/opt/ros/<distro>`로 복사 |
 | 번들 | `$RBY1_BUNDLES=/opt/rby1/bundles` |
 | bashrc | 셸 진입 시 워크스페이스 `install/setup.bash` 자동 source |
 
 패치는 모두 멱등이며, 대상 문자열이 정확히 1회 일치하지 않으면 **빌드를 실패시킵니다.**
 
 > [!CAUTION]
-> **`colcon build --install-base /opt/ros/humble` 금지.** colcon이 배포판 `setup.sh`를 자기 것으로 덮어써
+> **`colcon build --install-base /opt/ros/<distro>` 금지.** colcon이 배포판 `setup.sh`를 자기 것으로 덮어써
 > 배포판 환경 훅이 사라지고, URDF를 읽는 모든 노드가 `pluginlib::LibraryLoadException`으로 죽습니다.
 > 빌드 단계가 `setup.sh` 원본 여부와 `liburdf_xml_parser.so` 의존성을 검사합니다.
 

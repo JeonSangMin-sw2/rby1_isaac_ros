@@ -1,0 +1,11 @@
+# Isaac ROS CLI (4.x, Jazzy) workspace config: chains Dockerfile.cumotion after the
+# CLI's default image keys [noble, ros2_jazzy]. Lists append to the CLI defaults.
+#
+#   mkdir -p "${ISAAC_ROS_WS}/.isaac-ros-cli"
+#   cp docker/isaac-ros-cli/config.yaml "${ISAAC_ROS_WS}/.isaac-ros-cli/config.yaml"
+#
+# The CLI finds Dockerfile.cumotion through isaac_ros_common-config beside this file.
+docker:
+  image:
+    additional_image_keys:
+      - cumotion

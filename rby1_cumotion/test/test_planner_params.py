@@ -1,5 +1,6 @@
 """Settings: config/cumotion.yaml is the one source of defaults, launch arguments override."""
 
+import os
 from pathlib import Path
 import re
 
@@ -116,10 +117,11 @@ def test_config_must_name_every_setting_and_nothing_else(tmp_path, change, messa
 
 def test_every_setting_is_a_real_planner_parameter():
     """Checked against the installed node; the ik_* ones also need the image patch."""
-    source = Path('/opt/ros/humble/lib/python3.10/site-packages/isaac_ros_cumotion/'
-                  'cumotion_planner.py')
-    if not source.is_file():
+    found = sorted(Path('/opt/ros', os.environ.get('ROS_DISTRO', 'none')).glob(
+        'lib/python3*/*-packages/isaac_ros_cumotion/cumotion_planner.py'))
+    if not found:
         pytest.skip('isaac_ros_cumotion is not installed here; run inside the container')
+    source = found[0]
     declared = set(re.findall(r"declare_parameter\(\s*'([^']+)'", source.read_text()))
     exposed = set(planner_params.names()) | {'override_moveit_scaling_factors'}
     missing = exposed - declared
