@@ -45,13 +45,29 @@ ENV CUDA_HOME=/usr/local/cuda \
     XDG_CACHE_HOME=/opt/rby1/xdg \
     RBY1_BUNDLES=/opt/rby1/bundles
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# The base image froze its ROS packages when it was built (NGC Jazzy: 2025-10), but
+# apt-get here installs today's packages.ros.org builds, linked against newer core
+# libraries. ROS packages do not pin those versions, so apt kept the base's old
+# fastcdr, rclcpp and diagnostic_updater, and move_group and ros2_control_node died
+# at start with "undefined symbol" (2026-11-30). So first bring every installed ROS
+# package to the same sync; CUDA, TensorRT and the rest of the base stay as they are.
+#
+# isaac_ros_cumotion 4.0 imports isaac_manipulator_ros_python_utils without
+# declaring it, so apt never installs it (the planner died with ModuleNotFoundError).
+# Install it when the installed node imports it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        $(dpkg-query -W -f='${db:Status-Abbrev}${Package}\n' "ros-${ROS_DISTRO}-*" | sed -n 's/^ii *//p') \
+    && apt-get install -y --no-install-recommends \
         ros-${ROS_DISTRO}-isaac-ros-cumotion \
         ros-${ROS_DISTRO}-isaac-ros-cumotion-moveit \
         ros-${ROS_DISTRO}-moveit \
         ros-${ROS_DISTRO}-ros2-control \
         ros-${ROS_DISTRO}-ros2-controllers \
         python3-numpy python3-yaml python3-pytest \
+    && if grep -rqs isaac_manipulator_ros_python_utils /opt/ros/${ROS_DISTRO}/lib/python3*/*-packages/isaac_ros_cumotion; then \
+           apt-get install -y --no-install-recommends ros-${ROS_DISTRO}-isaac-manipulator-ros-python-utils; \
+       fi \
     && rm -rf /var/lib/apt/lists/*
 
 # Finds the distro's site-packages for the patches (python3.10 on Humble, 3.12 on Jazzy).
@@ -76,6 +92,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-${ROS_DISTRO}-isaac-ros-apriltag \
         ros-${ROS_DISTRO}-isaac-ros-image-proc \
     && rm -rf /var/lib/apt/lists/*
+
+# Both failures above showed only when a node started; catch them here instead.
+# Every ROS library must resolve all its symbols against this image's libraries
+# (ldd -r), and the planner's undeclared import must be found. The image built
+# before the upgrade above had 31 of 866 libraries failing this.
+RUN . /opt/ros/${ROS_DISTRO}/setup.sh \
+    && broken=$(for lib in /opt/ros/${ROS_DISTRO}/lib/lib*.so; do \
+                    ldd -r "$lib" 2>&1 | grep -q 'undefined symbol' && echo "$lib"; \
+                done; true) \
+    && if [ -n "$broken" ]; then \
+           echo "ROS libraries with undefined symbols (mixed package versions):" >&2; \
+           echo "$broken" >&2; exit 1; \
+       fi \
+    && if grep -rqs isaac_manipulator_ros_python_utils /opt/ros/${ROS_DISTRO}/lib/python3*/*-packages/isaac_ros_cumotion; then \
+           python3 -c "import importlib.util as u, sys; sys.exit(u.find_spec('isaac_manipulator_ros_python_utils') is None)" \
+           || { echo "isaac_ros_cumotion imports isaac_manipulator_ros_python_utils, which is not installed" >&2; exit 1; }; \
+       fi
 
 # Everything below changes more often than the kernels above, so it sits after
 # them: editing a patch or restaging bundles must not cost a kernel recompile.

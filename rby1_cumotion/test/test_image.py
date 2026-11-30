@@ -55,6 +55,20 @@ def test_layer_follows_the_base_image_distro():
     assert step_index('patches/ros_site.py') < step_index('curobo_compat.py')
 
 
+def test_ros_packages_come_from_one_sync():
+    """The base's ROS packages are older than what apt installs here; mixing the two
+    killed move_group and ros2_control_node with undefined symbols (11/30)."""
+    install = STEPS[step_index('isaac-ros-cumotion ')]
+    assert install.index('--only-upgrade') < install.index('isaac-ros-cumotion ')
+    # Not declared by isaac_ros_cumotion 4.0, imported by its planner node.
+    assert 'isaac-manipulator-ros-python-utils' in install
+    last_install = max(i for i, step in enumerate(STEPS) if 'apt-get install' in step)
+    check = step_index('ldd -r')
+    assert check > last_install
+    assert 'undefined symbol' in STEPS[check] and 'exit 1' in STEPS[check]
+    assert "find_spec('isaac_manipulator_ros_python_utils')" in STEPS[check]
+
+
 def test_a_fresh_clone_cannot_ship_an_empty_image():
     """docker/bundles and docker/driver_msgs are gitignored; building without
     running make_bundles.sh first must fail, not produce an image missing them."""
